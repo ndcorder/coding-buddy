@@ -8,6 +8,7 @@ export const RUNTIME_DIRECTORIES = [
   "hooks",
   "statusline",
   "scripts",
+  "locales",
 ] as const;
 
 export const RUNTIME_FILES = ["package.json", "bun.lock"] as const;

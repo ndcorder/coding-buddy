@@ -18,6 +18,7 @@ import {
   PREVIOUS_PREFIX,
   promoteStagedApp,
   redactSecrets,
+  RUNTIME_DIRECTORIES,
   stableRuntimeAppDir,
   stableRuntimePaths,
   STAGING_PREFIX,
@@ -47,7 +48,7 @@ describe("stable runtime app", () => {
   test("refreshes the copy and removes stale runtime files", () => {
     const root = mkdtempSync(join(tmpdir(), "coding-buddy-runtime-app-"));
     temporaryDirectories.push(root);
-    for (const directory of ["core", "server", "hooks", "statusline", "scripts"]) {
+    for (const directory of RUNTIME_DIRECTORIES) {
       mkdirSync(join(root, directory), { recursive: true });
       writeFileSync(join(root, directory, "runtime.txt"), directory);
     }
@@ -67,12 +68,28 @@ describe("stable runtime app", () => {
   function runtimeSource(): string {
     const root = mkdtempSync(join(tmpdir(), "coding-buddy-runtime-app-"));
     temporaryDirectories.push(root);
-    for (const directory of ["core", "server", "hooks", "statusline", "scripts"]) {
+    for (const directory of RUNTIME_DIRECTORIES) {
       mkdirSync(join(root, directory), { recursive: true });
     }
     writeFileSync(join(root, "package.json"), "{\"name\":\"test\"}");
     return root;
   }
+
+  // core/i18n.ts imports ../locales/en.json, so a runtime copy without
+  // locales/ fails at import time in the MCP server and every hook.
+  test("a runtime copy of the real repo can load the locale catalog", () => {
+    const repo = join(import.meta.dir, "..");
+    const appDir = copyRuntimeApp(repo, mkdtempSync(join(tmpdir(), "coding-buddy-runtime-i18n-")));
+    temporaryDirectories.push(join(appDir, ".."));
+    const proc = Bun.spawnSync([
+      process.execPath,
+      "--eval",
+      `const { listLocales } = await import(${JSON.stringify(join(appDir, "core", "i18n.ts"))});
+       console.log(listLocales()[0].code);`,
+    ], { stdout: "pipe", stderr: "pipe" });
+    expect(proc.stderr.toString()).toBe("");
+    expect(proc.stdout.toString().trim()).toBe("en");
+  });
 
   test("installs the packed lockfile as bun.lock when the tarball has no bun.lock", () => {
     const root = runtimeSource();

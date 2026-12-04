@@ -47,6 +47,7 @@
   },
   "files": [
     "core/",
+    "locales/",
     "adapters/",
     "server/",
     "cli/",
