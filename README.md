@@ -308,6 +308,7 @@ coding-buddy/
 | `/buddy statusline [on\|off]` | Enable or disable buddy in the status line |
 | `/buddy statusline combined` | Show rate-limit usage bars alongside buddy (needs python3) |
 | `/buddy statusline basic` | Switch back to buddy-only status line |
+| `/buddy language [code]` | Show or set the language for buddy messages (English only for now) |
 | `/buddy help` | Show all buddy commands |
 
 ### CLI
@@ -324,7 +325,7 @@ You can run any command with `npx -y @ramarivera/coding-buddy <command>` from an
 | `bun run doctor` | Full diagnostic report |
 | `bun run verify` | Verify buddy generation matches expected output |
 | `bun run backup` | Snapshot / restore state |
-| `bun run settings` | View / change buddy settings — cooldown, TTL (TUI coming soon) |
+| `bun run settings` | View / change buddy settings — cooldown, TTL, language (TUI coming soon) |
 | `bun run disable` | Temporarily deactivate buddy |
 | `bun run enable` | Re-enable buddy |
 | `bun run help` | Full CLI reference |

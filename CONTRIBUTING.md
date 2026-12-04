@@ -133,6 +133,14 @@ Longer term, community species may be stored in `~/.claude-buddy/species/` as JS
 ### New Reactions
 Reaction templates are in `server/reactions.ts`. Species-specific reactions go in `SPECIES_REACTIONS`, general ones in `REACTIONS`.
 
+### Translations
+User-facing messages are moving into `locales/en.json`, the canonical catalog. Code asks for a key with `t("key", { param })` from `server/i18n.ts`, and the key must exist in `en.json` (typecheck fails otherwise).
+
+- **New English string:** add it to `locales/en.json` only. Other locales fall back to English for any key they lack.
+- **New language:** add `locales/<code>.json` with `_language` (the language's own name), `_verified`, and any subset of the English keys. Keep every `{placeholder}` from the English text. Set `_verified` to `true` only after a native speaker reviews it.
+- **Check:** `bun test core/i18n.test.ts` reports keys that are unknown, not strings, or have different placeholders. Those keys fall back to English at runtime.
+- **Try a draft:** set `CODING_BUDDY_LOCALES_DIR` to a folder with your file, then run `bun run settings language <code>`.
+
 ## DCO (Developer Certificate of Origin)
 
 Every commit to this repo must be **signed off** with the Developer
