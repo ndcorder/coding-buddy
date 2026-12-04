@@ -152,6 +152,13 @@ server.tool(
 );
 
 server.tool(
+  "buddy_language",
+  buddyCommands.buddy_language.description,
+  buddyCommands.buddy_language.inputSchema,
+  buddyCommands.buddy_language.execute,
+);
+
+server.tool(
   "buddy_mute",
   buddyCommands.buddy_mute.description,
   buddyCommands.buddy_mute.inputSchema,

@@ -5,6 +5,7 @@ import { renderCompanionCardMarkdown } from "../art";
 import { incrementEvent, checkAndAward } from "../achievements";
 import { ensureCompanion, activeSlot } from "./session.ts";
 import { defineCommand } from "./definition.ts";
+import { t } from "../i18n.ts";
 
 export const buddy_summon = defineCommand(
   "Summon a buddy by slot name. Loads a saved buddy if the slot exists; generates a new deterministic buddy for unknown slot names. Omit slot to pick randomly from all saved buddies. Your current buddy is NOT destroyed — they stay saved in their slot.",
@@ -31,7 +32,7 @@ export const buddy_summon = defineCommand(
           content: [
             {
               type: "text",
-              text: "Your menagerie is empty. Use buddy_summon with a slot name to add one.",
+              text: t("menagerie.empty_summon"),
             },
           ],
         };
@@ -48,19 +49,20 @@ export const buddy_summon = defineCommand(
         content: [
           {
             type: "text",
-            text: `No buddy found in slot "${targetSlot}". Use /buddy list to see saved buddies.`,
+            text: t("menagerie.no_slot_summon", { slot: targetSlot }),
           },
         ],
       };
     }
 
     saveActiveSlot(targetSlot);
-    writeStatusState(companion, `*${companion.name} arrives*`);
+    const arrival = t("menagerie.arrives", { name: companion.name });
+    writeStatusState(companion, arrival);
     incrementEvent("summons", 1);
 
     const newAch = checkAndAward(activeSlot());
     const achNotice = newAch.length > 0
-      ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+      ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
       : "";
 
     // Uses markdown renderer so the card displays cleanly in Claude Code's UI.
@@ -68,7 +70,7 @@ export const buddy_summon = defineCommand(
       companion.bones,
       companion.name,
       companion.personality,
-      `*${companion.name} arrives*`,
+      arrival,
     );
     return { content: [{ type: "text", text: `${card}${achNotice}` }] };
   },
@@ -96,14 +98,14 @@ export const buddy_save = defineCommand(
 
     const newAch = checkAndAward(activeSlot());
     const achNotice = newAch.length > 0
-      ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+      ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
       : "";
 
     return {
       content: [
         {
           type: "text",
-          text: `${companion.name} saved to slot "${targetSlot}".${achNotice}`,
+          text: `${t("menagerie.saved", { name: companion.name, slot: targetSlot })}${achNotice}`,
         },
       ],
     };
@@ -124,14 +126,14 @@ export const buddy_list = defineCommand(
         content: [
           {
             type: "text",
-            text: "Your menagerie is empty. Use buddy_summon <slot> to add one.",
+            text: t("menagerie.empty_list"),
           },
         ],
       };
     }
 
     const lines = saved.map(({ slot, companion }) => {
-      const active = slot === activeSlot ? " ← active" : "";
+      const active = slot === activeSlot ? t("menagerie.list_active") : "";
       const stars = RARITY_STARS[companion.bones.rarity];
       const shiny = companion.bones.shiny ? " ✨" : "";
       return `  ${companion.name} [${slot}] — ${companion.bones.rarity} ${companion.bones.species} ${stars}${shiny}${active}`;
@@ -155,7 +157,7 @@ export const buddy_dismiss = defineCommand(
         content: [
           {
             type: "text",
-            text: `Cannot dismiss the active buddy. Use buddy_summon to switch first, then buddy_dismiss "${targetSlot}".`,
+            text: t("menagerie.cannot_dismiss_active", { slot: targetSlot }),
           },
         ],
       };
@@ -167,7 +169,7 @@ export const buddy_dismiss = defineCommand(
         content: [
           {
             type: "text",
-            text: `No buddy found in slot "${targetSlot}". Use buddy_list to see saved buddies.`,
+            text: t("menagerie.no_slot_dismiss", { slot: targetSlot }),
           },
         ],
       };
@@ -178,12 +180,12 @@ export const buddy_dismiss = defineCommand(
     incrementEvent("dismissals", 1);
     const newAch = checkAndAward(loadActiveSlot());
     const achNotice = newAch.length > 0
-      ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+      ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
       : "";
 
     return {
       content: [
-        { type: "text", text: `${companion.name} [${targetSlot}] dismissed.${achNotice}` },
+        { type: "text", text: `${t("menagerie.dismissed", { name: companion.name, slot: targetSlot })}${achNotice}` },
       ],
     };
   },
@@ -224,7 +226,7 @@ export const buddy_pick = defineCommand(
 
     if (!bones) {
       return {
-        content: [{ type: "text", text: `No match found after ${maxAttempts.toLocaleString()} attempts. Try broader criteria (e.g. drop the rarity filter, or pick a different species).` }],
+        content: [{ type: "text", text: t("menagerie.pick_no_match", { attempts: maxAttempts.toLocaleString() }) }],
       };
     }
 
@@ -233,7 +235,7 @@ export const buddy_pick = defineCommand(
 
     if (loadCompanionSlot(slot)) {
       return {
-        content: [{ type: "text", text: `A buddy in slot "${slot}" already exists. Pick a different name.` }],
+        content: [{ type: "text", text: t("menagerie.slot_exists", { slot }) }],
       };
     }
 
@@ -247,13 +249,14 @@ export const buddy_pick = defineCommand(
 
     saveCompanionSlot(companion, slot);
     saveActiveSlot(slot);
-    writeStatusState(companion, `*${buddyName} hatches*`);
+    const hatching = t("menagerie.hatches", { name: buddyName });
+    writeStatusState(companion, hatching);
 
     const card = renderCompanionCardMarkdown(
       companion.bones,
       companion.name,
       companion.personality,
-      `*${buddyName} hatches*`,
+      hatching,
     );
 
     return { content: [{ type: "text", text: card }] };

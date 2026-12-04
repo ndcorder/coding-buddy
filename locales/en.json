@@ -1,0 +1,23 @@
+{
+  "_language": "English",
+  "_verified": true,
+  "achievement.unlocked": "{icon} Achievement Unlocked: {name}!",
+  "language.current": "Language: {name} ({code})",
+  "language.available": "Available languages:",
+  "language.unreviewed": "(unreviewed translation)",
+  "language.usage": "Use /buddy language <code> to change.",
+  "language.updated": "Language set to {name} ({code}).",
+  "language.unknown": "Unknown language \"{code}\". Available: {codes}.",
+  "menagerie.arrives": "*{name} arrives*",
+  "menagerie.hatches": "*{name} hatches*",
+  "menagerie.empty_summon": "Your menagerie is empty. Use buddy_summon with a slot name to add one.",
+  "menagerie.empty_list": "Your menagerie is empty. Use buddy_summon <slot> to add one.",
+  "menagerie.no_slot_summon": "No buddy found in slot \"{slot}\". Use /buddy list to see saved buddies.",
+  "menagerie.no_slot_dismiss": "No buddy found in slot \"{slot}\". Use buddy_list to see saved buddies.",
+  "menagerie.saved": "{name} saved to slot \"{slot}\".",
+  "menagerie.list_active": " ← active",
+  "menagerie.cannot_dismiss_active": "Cannot dismiss the active buddy. Use buddy_summon to switch first, then buddy_dismiss \"{slot}\".",
+  "menagerie.dismissed": "{name} [{slot}] dismissed.",
+  "menagerie.pick_no_match": "No match found after {attempts} attempts. Try broader criteria (e.g. drop the rarity filter, or pick a different species).",
+  "menagerie.slot_exists": "A buddy in slot \"{slot}\" already exists. Pick a different name."
+}

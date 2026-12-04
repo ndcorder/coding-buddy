@@ -33,7 +33,7 @@ function sandbox(seed = false): string {
   return root;
 }
 
-function environment(root: string): Record<string, string> {
+function environment(root: string, extra: Record<string, string> = {}): Record<string, string> {
   return {
     ...Object.fromEntries(Object.entries(process.env).filter(
       (entry): entry is [string, string] => entry[1] !== undefined,
@@ -43,17 +43,19 @@ function environment(root: string): Record<string, string> {
     CODING_BUDDY_STATE_DIR: "",
     CLAUDE_CODE_SESSION_ID: "",
     TMUX_PANE: "",
+    CODING_BUDDY_LOCALES_DIR: "",
+    ...extra,
   };
 }
 
 // Each invocation imports path-capturing state modules in its own process.
 // Neither the test runner's module cache nor the user's buddy state is shared.
-function direct<T>(root: string, code: string): T {
+function direct<T>(root: string, code: string, env: Record<string, string> = {}): T {
   const proc = Bun.spawnSync([process.execPath, "--eval", `
     const { buddyCommands } = await import(${JSON.stringify(commandsUrl)});
     const result = await (async () => { ${code} })();
     console.log(JSON.stringify(result));
-  `], { env: environment(root), stdout: "pipe", stderr: "pipe" });
+  `], { env: environment(root, env), stdout: "pipe", stderr: "pipe" });
   if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
   return JSON.parse(proc.stdout.toString()) as T;
 }
@@ -139,7 +141,7 @@ test("MCP exposes every shared command and keeps argument constraints", async ()
   try {
     const { tools } = await client.listTools();
     expect(tools.map(tool => tool.name).sort()).toEqual(names);
-    expect(tools).toHaveLength(25);
+    expect(tools).toHaveLength(26);
     const invalid = await client.callTool({ name: "buddy_rename", arguments: { name: "x".repeat(15) } });
     expect(invalid.isError).toBe(true);
   } finally {
@@ -154,4 +156,130 @@ test("statusline fallback still points to the package root after extraction", ()
   expect(settings.statusLine.command).toContain(
     new URL("../statusline/buddy-status.sh", import.meta.url).pathname,
   );
+});
+
+type TextResult = { content: Array<{ text: string }>; isError?: boolean };
+
+function texts(results: TextResult[]): string[] {
+  return results.map((result) => result.content[0].text);
+}
+
+function writeConfig(root: string, config: Record<string, unknown>): void {
+  mkdirSync(join(root, "buddy-state"), { recursive: true });
+  writeFileSync(join(root, "buddy-state", "config.json"), JSON.stringify(config));
+}
+
+function testLocales(): string {
+  const dir = mkdtempSync(join(tmpdir(), "buddy-locales-"));
+  roots.push(dir);
+  writeFileSync(join(dir, "xx.json"), JSON.stringify({
+    _language: "Testish",
+    _verified: false,
+    "menagerie.no_slot_summon": "Kein Buddy in \"{slot}\".",
+  }));
+  return dir;
+}
+
+const MENAGERIE_MESSAGES = `return [
+  await buddyCommands.buddy_list.execute({}),
+  await buddyCommands.buddy_summon.execute({}),
+  await buddyCommands.buddy_summon.execute({ slot: "nobody" }),
+  await buddyCommands.buddy_dismiss.execute({ slot: "nobody" }),
+];`;
+
+// The strings moved into locales/en.json must reach users byte-for-byte as
+// they did when they were hard-coded, including the two different missing-slot
+// hints (an earlier i18n attempt collapsed these into a key that did not exist).
+test("English output of migrated menagerie messages is unchanged", () => {
+  const root = sandbox();
+  expect(texts(direct<TextResult[]>(root, MENAGERIE_MESSAGES))).toEqual([
+    "Your menagerie is empty. Use buddy_summon <slot> to add one.",
+    "Your menagerie is empty. Use buddy_summon with a slot name to add one.",
+    'No buddy found in slot "nobody". Use /buddy list to see saved buddies.',
+    'No buddy found in slot "nobody". Use buddy_list to see saved buddies.',
+  ]);
+});
+
+test("English output of the active-slot and list messages is unchanged", () => {
+  const root = sandbox(true);
+  const [dismiss, list] = texts(direct<TextResult[]>(root, `return [
+    await buddyCommands.buddy_dismiss.execute({ slot: "test-buddy" }),
+    await buddyCommands.buddy_list.execute({}),
+  ];`));
+  expect(dismiss).toBe(
+    'Cannot dismiss the active buddy. Use buddy_summon to switch first, then buddy_dismiss "test-buddy".',
+  );
+  expect(list).toStartWith("  TestBuddy [test-buddy] — ");
+  expect(list).toEndWith(" ← active");
+});
+
+// A hook or CLI process starts cold; it must read the saved language itself
+// rather than rely on the MCP server having set it.
+test("a fresh process uses the saved language and falls back per key to English", () => {
+  const root = sandbox();
+  writeConfig(root, { language: "xx" });
+  const [list, , summon] = texts(direct<TextResult[]>(root, MENAGERIE_MESSAGES, {
+    CODING_BUDDY_LOCALES_DIR: testLocales(),
+  }));
+  expect(summon).toBe('Kein Buddy in "nobody".');
+  expect(list).toBe("Your menagerie is empty. Use buddy_summon <slot> to add one.");
+});
+
+test("a saved language that no longer exists reads as English", () => {
+  const root = sandbox();
+  writeConfig(root, { language: "gone" });
+  const [, , summon] = texts(direct<TextResult[]>(root, MENAGERIE_MESSAGES));
+  expect(summon).toBe('No buddy found in slot "nobody". Use /buddy list to see saved buddies.');
+});
+
+test("MCP language tool rejects unknown codes and saves only available ones", async () => {
+  const root = sandbox();
+  const env = { CODING_BUDDY_LOCALES_DIR: testLocales() };
+  const client = new Client({ name: "command-test", version: "1" });
+  await client.connect(new StdioClientTransport({
+    command: process.execPath,
+    args: [new URL("./index.ts", import.meta.url).pathname],
+    env: environment(root, env),
+    stderr: "pipe",
+  }));
+  try {
+    const unknown = await client.callTool({ name: "buddy_language", arguments: { language: "qq" } });
+    expect(unknown.isError).toBe(true);
+    expect((unknown as TextResult).content[0].text).toBe('Unknown language "qq". Available: en, xx.');
+    expect(existsSync(join(root, "buddy-state", "config.json"))).toBe(false);
+
+    const listing = await client.callTool({ name: "buddy_language", arguments: {} });
+    expect((listing as TextResult).content[0].text).toBe([
+      "Language: English (en)",
+      "Available languages:",
+      "  en  English",
+      "  xx  Testish (unreviewed translation)",
+      "Use /buddy language <code> to change.",
+    ].join("\n"));
+
+    const set = await client.callTool({ name: "buddy_language", arguments: { language: "XX" } });
+    expect(set.isError).toBeFalsy();
+    expect(state<{ language: string }>(root, "config.json").language).toBe("xx");
+
+    // The running server switches immediately, without a restart.
+    const summon = await client.callTool({ name: "buddy_summon", arguments: { slot: "nobody" } });
+    expect((summon as TextResult).content[0].text).toBe('Kein Buddy in "nobody".');
+  } finally {
+    await client.close();
+  }
+});
+
+test("CLI language setting uses the same validation as the MCP tool", () => {
+  const root = sandbox();
+  const settings = new URL("../cli/settings.ts", import.meta.url).pathname;
+  const env = environment(root, { CODING_BUDDY_LOCALES_DIR: testLocales() });
+
+  const rejected = Bun.spawnSync([process.execPath, settings, "language", "qq"], { env, stdout: "pipe", stderr: "pipe" });
+  expect(rejected.exitCode).toBe(1);
+  expect(rejected.stderr.toString()).toContain('Unknown language "qq". Available: en, xx.');
+  expect(existsSync(join(root, "buddy-state", "config.json"))).toBe(false);
+
+  const accepted = Bun.spawnSync([process.execPath, settings, "language", "xx"], { env, stdout: "pipe", stderr: "pipe" });
+  expect(accepted.exitCode).toBe(0);
+  expect(state<{ language: string }>(root, "config.json").language).toBe("xx");
 });

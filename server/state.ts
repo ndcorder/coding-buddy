@@ -376,6 +376,8 @@ export interface BuddyConfig {
   memoryEnabled: boolean;
   suggestionsEnabled: boolean;
   suggestionCooldown: number;
+  /** Language code for buddy messages; see locales/. Unknown codes read as English. */
+  language: string;
 }
 const DEFAULT_CONFIG: BuddyConfig = {
   commentCooldown: 30,
@@ -398,6 +400,7 @@ const DEFAULT_CONFIG: BuddyConfig = {
   memoryEnabled: true,
   suggestionsEnabled: true,
   suggestionCooldown: 180,
+  language: "en",
 };
 
 export function normalizeConfig(data: unknown): BuddyConfig {
@@ -416,6 +419,9 @@ export function normalizeConfig(data: unknown): BuddyConfig {
   }
   if (!Number.isInteger(config.statuslineWidthAdjust)) {
     config.statuslineWidthAdjust = DEFAULT_CONFIG.statuslineWidthAdjust;
+  }
+  if (typeof config.language !== "string" || config.language.trim() === "") {
+    config.language = DEFAULT_CONFIG.language;
   }
   const allowedDensities: BuddyConfig["statuslineDensity"][] = ["auto", "full", "compact", "minimal"];
   if (!allowedDensities.includes(config.statuslineDensity)) {

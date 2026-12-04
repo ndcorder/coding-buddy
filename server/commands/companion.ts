@@ -7,6 +7,7 @@ import { incrementEvent, checkAndAward } from "../achievements";
 import { awardXp } from "../xp";
 import { ensureCompanion, activeSlot } from "./session.ts";
 import { defineCommand } from "./definition.ts";
+import { t } from "../i18n.ts";
 import { REACT_REASONS, normalizeReactArgs } from "../react-args.ts";
 
 function describeReactionSource(
@@ -72,7 +73,7 @@ export const buddy_pet = defineCommand(
     const face = renderFace(companion.bones.species, companion.bones.eye);
     const newAch = checkAndAward(activeSlot());
     const achNotice = newAch.length > 0
-      ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+      ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
       : "";
     return {
       content: [
@@ -153,7 +154,7 @@ export const buddy_react = defineCommand(
 
     const face = renderFace(companion.bones.species, companion.bones.eye);
     const achNotice = newAch.length > 0
-      ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+      ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
       : "";
     return {
       content: [
@@ -183,7 +184,7 @@ export const buddy_rename = defineCommand(
 
     const newAch = checkAndAward(activeSlot());
     const achNotice = newAch.length > 0
-      ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+      ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
       : "";
 
     return {
@@ -210,7 +211,7 @@ export const buddy_set_personality = defineCommand(
 
     const newAch = checkAndAward(activeSlot());
     const achNotice = newAch.length > 0
-      ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+      ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
       : "";
 
     return {
@@ -254,6 +255,7 @@ export const buddy_help = defineCommand(
       "  /buddy rainbow    Show or set shiny gradient colors (hex, e.g. #ff0000)",
       "  /buddy statusline Enable or disable buddy in the status line",
       "  /buddy theme     Set color theme: dark (bright) or light (dark colors)",
+      "  /buddy language  Show or set the language for buddy messages",
       "",
       "CLI (run from any directory):",
       "  npx -y @ramarivera/coding-buddy help      Show full CLI help",
@@ -285,7 +287,7 @@ export const buddy_mute = defineCommand(
 
     const newAch = checkAndAward(activeSlot());
     const achNotice = newAch.length > 0
-      ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+      ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
       : "";
 
     return {
@@ -311,7 +313,7 @@ export const buddy_unmute = defineCommand(
 
   const newAch = checkAndAward(activeSlot());
   const achNotice = newAch.length > 0
-    ? `\n${newAch.map((a) => `${a.icon} Achievement Unlocked: ${a.name}!`).join("\n")}`
+    ? `\n${newAch.map((a) => t("achievement.unlocked", { icon: a.icon, name: a.name })).join("\n")}`
     : "";
 
   return { content: [{ type: "text", text: `${companion.name} is back!${achNotice}` }] };

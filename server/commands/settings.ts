@@ -4,6 +4,7 @@ import { join, resolve } from "path";
 import { loadConfig, saveConfig, setBuddyStatusLine, unsetBuddyStatusLine, cleanupPluginState } from "../state";
 import { buddyStateDir, buddyAppDir, claudeConfigDir, claudeSettingsPath } from "../path";
 import { defineCommand } from "./definition.ts";
+import { activeLocale, availableLanguages, resolveLanguage, setLanguage, t } from "../i18n.ts";
 
 export const buddy_frequency = defineCommand(
   "Configure how often buddy comments appear in the speech bubble. Returns current settings if called without arguments.",
@@ -148,6 +149,46 @@ export const buddy_theme = defineCommand(
           text: `Theme set to ${cfg.theme}. Restart Claude Code to apply.`,
         },
       ],
+    };
+  },
+);
+
+export const buddy_language = defineCommand(
+  "Show or set the language for buddy messages. Call without arguments to list the available languages; only those codes are accepted. Translations not yet reviewed by a native speaker are marked as unreviewed.",
+  {
+    language: z
+      .string()
+      .min(1)
+      .max(35)
+      .optional()
+      .describe("Language code from the available list, for example en. Omit to show the current language and the list."),
+  },
+  async ({ language }) => {
+    if (language === undefined) {
+      const current = activeLocale();
+      const lines = [
+        t("language.current", { name: current.name, code: current.code }),
+        t("language.available"),
+        ...availableLanguages().map((locale) =>
+          `  ${locale.code}  ${locale.name}${locale.verified ? "" : ` ${t("language.unreviewed")}`}`,
+        ),
+        t("language.usage"),
+      ];
+      return { content: [{ type: "text", text: lines.join("\n") }] };
+    }
+
+    const locale = resolveLanguage(language);
+    if (!locale) {
+      const codes = availableLanguages().map((available) => available.code).join(", ");
+      return {
+        isError: true,
+        content: [{ type: "text", text: t("language.unknown", { code: language, codes }) }],
+      };
+    }
+    saveConfig({ language: locale.code });
+    setLanguage(locale.code);
+    return {
+      content: [{ type: "text", text: t("language.updated", { name: locale.name, code: locale.code }) }],
     };
   },
 );
