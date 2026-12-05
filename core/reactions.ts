@@ -1,4 +1,5 @@
 import { PERSONALITY_MAX_LENGTH, type BuddyStats, type Species, type Rarity } from "./engine.ts";
+import { localizePool, type Catalog, type Locale } from "./i18n.ts";
 
 export type ReactionReason =
   | "hatch" | "pet" | "error" | "test-fail" | "large-diff" | "turn" | "idle"
@@ -532,26 +533,49 @@ const WISDOM_OVERRIDES: Partial<Record<ReactionReason, string[]>> = {
   "late-night": ["the night is darkest before the deploy.", "ancient wisdom: sleep on it."],
 };
 
-function applyStatModifier(reaction: string, reason: ReactionReason, stats: BuddyStats): string {
+// Locale keys: reactions.stat.<stat>.<reason>
+const STAT_OVERRIDES = {
+  snark: SNARK_OVERRIDES,
+  chaos: CHAOS_OVERRIDES,
+  patience: PATIENCE_OVERRIDES,
+  debugging: DEBUGGING_OVERRIDES,
+  wisdom: WISDOM_OVERRIDES,
+} as const;
+
+function statPool(
+  stat: keyof typeof STAT_OVERRIDES,
+  reason: ReactionReason,
+  locale: Locale | null | undefined,
+): readonly string[] | undefined {
+  const pool = STAT_OVERRIDES[stat][reason];
+  return pool && localizePool(locale, `reactions.stat.${stat}.${reason}`, pool);
+}
+
+function applyStatModifier(
+  reaction: string,
+  reason: ReactionReason,
+  stats: BuddyStats,
+  locale: Locale | null | undefined,
+): string {
   const roll = Math.random();
   if (stats.SNARK >= 70 && roll < 0.3) {
-    const pool = SNARK_OVERRIDES[reason];
+    const pool = statPool("snark", reason, locale);
     if (pool) return pool[Math.floor(Math.random() * pool.length)];
   }
   if (stats.CHAOS >= 70 && roll < 0.2) {
-    const pool = CHAOS_OVERRIDES[reason];
+    const pool = statPool("chaos", reason, locale);
     if (pool) return pool[Math.floor(Math.random() * pool.length)];
   }
   if (stats.PATIENCE >= 70 && roll < 0.25) {
-    const pool = PATIENCE_OVERRIDES[reason];
+    const pool = statPool("patience", reason, locale);
     if (pool) return pool[Math.floor(Math.random() * pool.length)];
   }
   if (stats.DEBUGGING >= 70 && roll < 0.25) {
-    const pool = DEBUGGING_OVERRIDES[reason];
+    const pool = statPool("debugging", reason, locale);
     if (pool) return pool[Math.floor(Math.random() * pool.length)];
   }
   if (stats.WISDOM >= 70 && roll < 0.2) {
-    const pool = WISDOM_OVERRIDES[reason];
+    const pool = statPool("wisdom", reason, locale);
     if (pool) return pool[Math.floor(Math.random() * pool.length)];
   }
   return reaction;
@@ -564,11 +588,12 @@ const RARITY_FLAIR: Partial<Record<Rarity, { chance: number; pool: string[] }>> 
   legendary: { chance: 0.5, pool: ["*legendary aura illuminates the terminal*", "*time seems to slow as the legendary companion speaks*", "*ancient power resonates*", "*reality shifts slightly around your legendary friend*"] },
 };
 
-function applyRarityFlair(reaction: string, rarity: Rarity): string {
+function applyRarityFlair(reaction: string, rarity: Rarity, locale: Locale | null | undefined): string {
   const entry = RARITY_FLAIR[rarity];
   if (!entry) return reaction;
   if (Math.random() >= entry.chance) return reaction;
-  const flair = entry.pool[Math.floor(Math.random() * entry.pool.length)];
+  const pool = localizePool(locale, `reactions.flair.${rarity}`, entry.pool);
+  const flair = pool[Math.floor(Math.random() * pool.length)];
   if (rarity === "legendary" && Math.random() < 0.3) {
     return flair + " " + reaction;
   }
@@ -629,19 +654,23 @@ export function getReaction(
   rarity: Rarity,
   stats?: BuddyStats,
   context?: ReactionContext,
+  locale?: Locale | null,
 ): string {
-  const speciesPool = SPECIES_REACTIONS[species]?.[reason];
-  const generalPool = REACTIONS[reason];
-  if (!generalPool || generalPool.length === 0) return "...";
+  const englishSpeciesPool = SPECIES_REACTIONS[species]?.[reason];
+  const speciesPool = englishSpeciesPool &&
+    localizePool(locale, `reactions.species.${species}.${reason}`, englishSpeciesPool);
+  const englishGeneralPool = REACTIONS[reason];
+  if (!englishGeneralPool || englishGeneralPool.length === 0) return "...";
+  const generalPool = localizePool(locale, `reactions.general.${reason}`, englishGeneralPool);
 
   const pool = speciesPool && Math.random() < 0.4 ? speciesPool : generalPool;
   let reaction = pool[Math.floor(Math.random() * pool.length)];
 
   if (stats) {
-    reaction = applyStatModifier(reaction, reason, stats);
+    reaction = applyStatModifier(reaction, reason, stats, locale);
   }
 
-  reaction = applyRarityFlair(reaction, rarity);
+  reaction = applyRarityFlair(reaction, rarity, locale);
 
   if (context?.line) reaction = reaction.replace("{line}", String(context.line));
   if (context?.count) reaction = reaction.replace("{count}", String(context.count));
@@ -651,6 +680,26 @@ export function getReaction(
 
   return reaction;
 }
+/** English value of every locale key getReaction() looks up. */
+export function coreReactionCatalog(): Catalog {
+  const catalog: Record<string, readonly string[]> = {};
+  for (const [reason, pool] of Object.entries(REACTIONS)) catalog[`reactions.general.${reason}`] = pool;
+  for (const [species, pools] of Object.entries(SPECIES_REACTIONS)) {
+    for (const [reason, pool] of Object.entries(pools ?? {})) {
+      if (pool) catalog[`reactions.species.${species}.${reason}`] = pool;
+    }
+  }
+  for (const [stat, pools] of Object.entries(STAT_OVERRIDES)) {
+    for (const [reason, pool] of Object.entries(pools)) {
+      if (pool) catalog[`reactions.stat.${stat}.${reason}`] = pool;
+    }
+  }
+  for (const [rarity, entry] of Object.entries(RARITY_FLAIR)) {
+    if (entry) catalog[`reactions.flair.${rarity}`] = entry.pool;
+  }
+  return catalog;
+}
+
 export function getNameReaction(species: Species): string {
   const pool = NAME_REACTIONS[species] ?? DEFAULT_NAME_REACTIONS;
   return pool[Math.floor(Math.random() * pool.length)];

@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from "
 import { join } from "path";
 import { buddyStateDir } from "./path.ts";
 import { awardXp } from "./xp.ts";
+import { localizeText, type Catalog, type Locale } from "../core/i18n.ts";
+import { currentLocale } from "./i18n.ts";
 
 const STATE_DIR = buddyStateDir();
 const EVENTS_FILE = join(STATE_DIR, "events.json");
@@ -1300,6 +1302,30 @@ export function saveUnlocked(unlocked: UnlockedAchievement[]): void {
   atomicWrite(UNLOCKED_FILE, JSON.stringify(unlocked, null, 2));
 }
 
+/**
+ * The achievement with its name and description in the active language.
+ * Locale keys: achievements.<id>.name and achievements.<id>.description; an
+ * achievement a locale does not translate (for example a new one) reads as English.
+ */
+export function localizeAchievement(ach: Achievement, locale: Locale = currentLocale()): Achievement {
+  return {
+    ...ach,
+    name: localizeText(locale, `achievements.${ach.id}.name`, ach.name),
+    description: localizeText(locale, `achievements.${ach.id}.description`, ach.description),
+  };
+}
+
+/** English value of every achievement locale key. */
+export function achievementCatalog(): Catalog {
+  const catalog: Record<string, string> = {};
+  for (const ach of ACHIEVEMENTS) {
+    catalog[`achievements.${ach.id}.name`] = ach.name;
+    catalog[`achievements.${ach.id}.description`] = ach.description;
+  }
+  return catalog;
+}
+
+/** Newly unlocked achievements, localized for display. */
 export function checkAndAward(slot?: string): Achievement[] {
   const e = loadEvents(slot);
   const unlocked = loadUnlocked();
@@ -1328,7 +1354,7 @@ export function checkAndAward(slot?: string): Achievement[] {
     saveGlobalEvents(global);
   }
 
-  return newlyUnlocked;
+  return newlyUnlocked.map((ach) => localizeAchievement(ach));
 }
 
 const GOLD = "\x1b[38;2;255;193;7m";
@@ -1337,6 +1363,7 @@ const BOLD = "\x1b[1m";
 const DIM = "\x1b[2m";
 
 export function renderAchievementsCard(): string {
+  const locale = currentLocale();
   const unlocked = loadUnlocked();
   const unlockedIds = new Set(unlocked.map((u) => u.id));
 
@@ -1360,8 +1387,9 @@ export function renderAchievementsCard(): string {
 
   lines.push(`${GOLD}${sep}${NC}`);
 
-  for (const ach of ACHIEVEMENTS) {
-    if (ach.secret && !unlockedIds.has(ach.id)) continue;
+  for (const english of ACHIEVEMENTS) {
+    if (english.secret && !unlockedIds.has(english.id)) continue;
+    const ach = localizeAchievement(english, locale);
 
     const done = unlockedIds.has(ach.id);
     const status = done ? "\u2705" : "\u2610";
@@ -1388,6 +1416,7 @@ export function renderAchievementsCard(): string {
 }
 
 export function renderAchievementsCardMarkdown(): string {
+  const locale = currentLocale();
   const unlocked = loadUnlocked();
   const unlockedIds = new Set(unlocked.map((u) => u.id));
   const total = ACHIEVEMENTS.length;
@@ -1402,8 +1431,9 @@ export function renderAchievementsCardMarkdown(): string {
   parts.push(`\`${bar}\``);
   parts.push("");
 
-  for (const ach of ACHIEVEMENTS) {
-    if (ach.secret && !unlockedIds.has(ach.id)) continue;
+  for (const english of ACHIEVEMENTS) {
+    if (english.secret && !unlockedIds.has(english.id)) continue;
+    const ach = localizeAchievement(english, locale);
     const done = unlockedIds.has(ach.id);
     const status = done ? "\u2705" : "\u2610";
     const line = `${ach.icon}${status} **${ach.name}** \u2014 ${ach.description}`;

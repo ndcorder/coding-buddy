@@ -7,7 +7,7 @@ import { incrementEvent, checkAndAward } from "../achievements";
 import { awardXp } from "../xp";
 import { ensureCompanion, activeSlot } from "./session.ts";
 import { defineCommand } from "./definition.ts";
-import { t } from "../i18n.ts";
+import { currentLocale, t } from "../i18n.ts";
 import { REACT_REASONS, normalizeReactArgs } from "../react-args.ts";
 
 function describeReactionSource(
@@ -63,6 +63,9 @@ export const buddy_pet = defineCommand(
       "pet",
       companion.bones.species,
       companion.bones.rarity,
+      undefined,
+      undefined,
+      currentLocale(),
     );
     saveReaction(reaction, "pet", "fallback");
     incrementEvent("pets", 1, activeSlot());

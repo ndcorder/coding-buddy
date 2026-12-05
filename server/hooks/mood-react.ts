@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
 import { moodReactionPool } from "./reaction-data.ts";
+import { localeFromConfig } from "../../core/i18n.ts";
 import {
   fileExists,
   isOnCooldown,
@@ -82,7 +83,7 @@ export function handleMoodReact(rawInput: string, runtime: HookRuntime = {}): Mo
   const mood = moodForPrompt(prompt);
   if (!mood) return { updated: false };
   const species = typeof status.species === "string" ? status.species : "blob";
-  const reaction = pickRandom(moodReactionPool(species, mood), runtime);
+  const reaction = pickRandom(moodReactionPool(species, mood, localeFromConfig(config)), runtime);
   if (!reaction) return { updated: false };
 
   mkdirSync(stateDir, { recursive: true });

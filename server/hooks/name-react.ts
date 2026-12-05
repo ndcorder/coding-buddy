@@ -2,10 +2,8 @@
 
 import { mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
-import {
-  DEFAULT_NAME_REACTIONS,
-  NAME_REACTION_POOLS,
-} from "./reaction-data.ts";
+import { nameReactionPool } from "./reaction-data.ts";
+import { localeFromConfig, type Locale } from "../../core/i18n.ts";
 import {
   fileExists,
   parseHookInput,
@@ -73,7 +71,8 @@ export function handleNameReact(rawInput: string, runtime: HookRuntime = {}): Na
   if (status.muted === true || status.muted === "true") return { updated: false };
 
   const species = typeof status.species === "string" ? status.species : "blob";
-  const reaction = pickRandom(NAME_REACTION_POOLS[species] ?? DEFAULT_NAME_REACTIONS, runtime);
+  const locale = localeFromConfig(readJsonFile(join(stateDir, "config.json")));
+  const reaction = pickRandom(nameReactionPool(species, locale), runtime);
   if (!reaction) return { updated: false };
 
   const now = runtime.now?.() ?? Date.now();

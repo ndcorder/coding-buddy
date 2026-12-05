@@ -1,23 +1,36 @@
 /**
  * Locale contract.
  *
- * `locales/en.json` is the canonical catalog: every message key exists there,
- * and code can only ask for keys it defines (`MessageKey`). Other locales are
- * sparse overlays in `locales/<code>.json`. Any key a locale omits, or gets
- * wrong (unknown key, non-string value, different placeholders), falls back
- * to English for that key alone, so adding an English string never requires
- * touching the other locales and never shows a raw key to the user.
+ * Every translatable string has a stable key and an English value in code:
+ * UI messages in `locales/en.json`, reaction pools and achievement text in
+ * their existing tables. A locale file (`locales/<code>.json`) overlays any
+ * subset of those keys. A key the locale omits, or gets wrong (non-string,
+ * empty, different placeholders), reads as English for that key alone. A new
+ * reaction or achievement therefore works in every language the moment it
+ * lands, and no raw key ever reaches the user.
+ *
+ * Runs unchanged under Bun and Node: no Bun-only APIs, no JSON imports.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import en from "../locales/en.json";
+import { fileURLToPath } from "node:url";
 
-type Catalog = typeof en;
-export type MessageKey = Exclude<keyof Catalog, `_${string}`>;
+// Read rather than imported, so no loader (Bun, Node, tsx, jiti) needs JSON
+// import support; the type import keeps message keys checked at compile time.
+type Messages = typeof import("../locales/en.json");
+export type MessageKey = Exclude<keyof Messages, `_${string}`>;
 export type MessageParams = Record<string, string | number>;
+/** English value of every key a locale may translate. */
+export type Catalog = Readonly<Record<string, string | readonly string[]>>;
 
 export const DEFAULT_LANGUAGE = "en";
-export const LOCALES_DIR = join(import.meta.dir, "..", "locales");
+export const LOCALES_DIR = fileURLToPath(new URL("../locales/", import.meta.url));
+const en = JSON.parse(readFileSync(join(LOCALES_DIR, "en.json"), "utf8")) as Messages;
+
+/** CODING_BUDDY_LOCALES_DIR points at a draft locale folder, for translators and tests. */
+export function localesDir(): string {
+  return process.env.CODING_BUDDY_LOCALES_DIR || LOCALES_DIR;
+}
 
 export interface LocaleInfo {
   code: string;
@@ -28,26 +41,17 @@ export interface LocaleInfo {
 }
 
 export interface Locale extends LocaleInfo {
-  messages: Partial<Record<MessageKey, string>>;
+  /** Raw overlay entries; each is checked against English when looked up. */
+  entries: Readonly<Record<string, unknown>>;
 }
 
-export interface LocaleCheck {
-  locale: Locale | null;
-  problems: string[];
-}
-
-const ENGLISH_MESSAGES = Object.fromEntries(
+export const MESSAGE_CATALOG = Object.fromEntries(
   Object.entries(en).filter(([key]) => !key.startsWith("_")),
-) as Record<MessageKey, string>;
+) as Readonly<Record<MessageKey, string>>;
 
-export const ENGLISH: Locale = {
-  code: DEFAULT_LANGUAGE,
-  name: en._language,
-  verified: true,
-  messages: ENGLISH_MESSAGES,
-};
+export const MESSAGE_KEYS = Object.keys(MESSAGE_CATALOG) as MessageKey[];
 
-export const MESSAGE_KEYS = Object.keys(ENGLISH_MESSAGES) as MessageKey[];
+export const ENGLISH: Locale = { code: DEFAULT_LANGUAGE, name: en._language, verified: true, entries: {} };
 
 // Language tags such as `es`, `pt-BR`, `zh-Hant`. Rejecting anything else also
 // keeps a configured value from naming a path outside the locales directory.
@@ -57,80 +61,39 @@ export function isLanguageCode(code: string): boolean {
   return LANGUAGE_CODE.test(code);
 }
 
-function isMessageKey(key: string): key is MessageKey {
-  return Object.hasOwn(ENGLISH_MESSAGES, key);
-}
-
 export function placeholders(template: string): string[] {
   return [...new Set([...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort();
 }
 
-/**
- * Check a parsed locale file against the contract. Valid messages are kept;
- * each problem names the key that will fall back to English.
- */
-export function checkLocale(code: string, data: unknown): LocaleCheck {
-  const problems: string[] = [];
-  if (!isLanguageCode(code)) return { locale: null, problems: [`invalid language code "${code}"`] };
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return { locale: null, problems: ["locale file is not a JSON object"] };
-  }
-  const record = data as Record<string, unknown>;
-  if (typeof record._language !== "string" || record._language.trim() === "") {
-    return { locale: null, problems: ["_language must be a non-empty string"] };
-  }
-  if (typeof record._verified !== "boolean") problems.push("_verified must be true or false");
-
-  const messages: Partial<Record<MessageKey, string>> = {};
-  for (const [key, value] of Object.entries(record)) {
-    if (key.startsWith("_")) continue;
-    if (!isMessageKey(key)) {
-      problems.push(`${key}: not in locales/en.json`);
-      continue;
-    }
-    if (typeof value !== "string" || value === "") {
-      problems.push(`${key}: must be a non-empty string`);
-      continue;
-    }
-    const expected = placeholders(ENGLISH_MESSAGES[key]).join(",");
+/** Why `value` cannot replace `english`, or null when it can. */
+function entryProblem(value: unknown, english: string | readonly string[]): string | null {
+  if (typeof english === "string") {
+    if (typeof value !== "string" || value === "") return "must be a non-empty string";
+    const expected = placeholders(english).join(",");
     const actual = placeholders(value).join(",");
-    if (expected !== actual) {
-      problems.push(`${key}: placeholders {${actual}} differ from English {${expected}}`);
-      continue;
-    }
-    messages[key] = value;
+    return expected === actual ? null : `placeholders {${actual}} differ from English {${expected}}`;
   }
-
-  return {
-    locale: { code, name: record._language, verified: record._verified === true, messages },
-    problems,
-  };
+  if (!Array.isArray(value) || value.length === 0 || value.some((line) => typeof line !== "string" || line === "")) {
+    return "must be a non-empty list of non-empty strings";
+  }
+  // A pool line may use any placeholder some English line uses, and no other.
+  const allowed = new Set(english.flatMap(placeholders));
+  const unknown = [...new Set((value as string[]).flatMap(placeholders))].filter((name) => !allowed.has(name));
+  return unknown.length === 0 ? null : `placeholders {${unknown.join(",")}} are not used in English`;
 }
 
-/** Load one locale. Returns null when the code, file, or metadata is invalid. */
-export function readLocale(code: string, dir: string = LOCALES_DIR): Locale | null {
-  if (code === DEFAULT_LANGUAGE) return ENGLISH;
-  if (!isLanguageCode(code)) return null;
-  try {
-    return checkLocale(code, JSON.parse(readFileSync(join(dir, `${code}.json`), "utf8"))).locale;
-  } catch {
-    return null;
-  }
+export function localizeText(locale: Locale | null | undefined, key: string, english: string): string {
+  const value = locale?.entries[key];
+  return value !== undefined && entryProblem(value, english) === null ? (value as string) : english;
 }
 
-/** English first, then every loadable locale in `dir`, sorted by code. */
-export function listLocales(dir: string = LOCALES_DIR): LocaleInfo[] {
-  const found: LocaleInfo[] = [];
-  if (existsSync(dir)) {
-    for (const file of readdirSync(dir).sort()) {
-      if (!file.endsWith(".json")) continue;
-      const code = file.slice(0, -".json".length);
-      if (code === DEFAULT_LANGUAGE) continue;
-      const locale = readLocale(code, dir);
-      if (locale) found.push({ code: locale.code, name: locale.name, verified: locale.verified });
-    }
-  }
-  return [{ code: ENGLISH.code, name: ENGLISH.name, verified: true }, ...found];
+export function localizePool(
+  locale: Locale | null | undefined,
+  key: string,
+  english: readonly string[],
+): readonly string[] {
+  const value = locale?.entries[key];
+  return value !== undefined && entryProblem(value, english) === null ? (value as string[]) : english;
 }
 
 /**
@@ -144,6 +107,84 @@ export function interpolate(template: string, params?: MessageParams): string {
   );
 }
 
-export function translate(locale: Locale | null, key: MessageKey, params?: MessageParams): string {
-  return interpolate(locale?.messages[key] ?? ENGLISH_MESSAGES[key], params);
+export function translate(locale: Locale | null | undefined, key: MessageKey, params?: MessageParams): string {
+  return interpolate(localizeText(locale, key, MESSAGE_CATALOG[key]), params);
+}
+
+function metadataProblem(data: unknown): string | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return "locale file is not a JSON object";
+  const record = data as Record<string, unknown>;
+  if (typeof record._language !== "string" || record._language.trim() === "") {
+    return "_language must be a non-empty string";
+  }
+  return null;
+}
+
+function toLocale(code: string, data: Record<string, unknown>): Locale {
+  return { code, name: data._language as string, verified: data._verified === true, entries: data };
+}
+
+export interface LocaleCheck {
+  locale: Locale | null;
+  /** Entries that will read as English although the file has them. */
+  problems: string[];
+  /** Catalog keys the file does not translate (per-key completeness). */
+  missing: string[];
+}
+
+/** Check a parsed locale file against the full catalog of translatable keys. */
+export function checkLocale(code: string, data: unknown, catalog: Catalog): LocaleCheck {
+  if (!isLanguageCode(code)) return { locale: null, problems: [`invalid language code "${code}"`], missing: [] };
+  const metadata = metadataProblem(data);
+  if (metadata) return { locale: null, problems: [metadata], missing: [] };
+  const record = data as Record<string, unknown>;
+
+  const problems: string[] = [];
+  if (typeof record._verified !== "boolean") problems.push("_verified must be true or false");
+  for (const [key, value] of Object.entries(record)) {
+    if (key.startsWith("_")) continue;
+    if (!Object.hasOwn(catalog, key)) {
+      problems.push(`${key}: not a translatable key`);
+      continue;
+    }
+    const problem = entryProblem(value, catalog[key]);
+    if (problem) problems.push(`${key}: ${problem}`);
+  }
+  const missing = Object.keys(catalog).filter(
+    (key) => !Object.hasOwn(record, key) || entryProblem(record[key], catalog[key]) !== null,
+  );
+  return { locale: toLocale(code, record), problems, missing };
+}
+
+/** Load one locale. Returns null when the code, file, or metadata is invalid. */
+export function readLocale(code: string, dir: string = localesDir()): Locale | null {
+  if (code === DEFAULT_LANGUAGE) return ENGLISH;
+  if (!isLanguageCode(code)) return null;
+  try {
+    const data = JSON.parse(readFileSync(join(dir, `${code}.json`), "utf8"));
+    return metadataProblem(data) ? null : toLocale(code, data);
+  } catch {
+    return null;
+  }
+}
+
+/** English first, then every loadable locale in `dir`, sorted by code. */
+export function listLocales(dir: string = localesDir()): LocaleInfo[] {
+  const found: LocaleInfo[] = [];
+  if (existsSync(dir)) {
+    for (const file of readdirSync(dir).sort()) {
+      if (!file.endsWith(".json")) continue;
+      const code = file.slice(0, -".json".length);
+      if (code === DEFAULT_LANGUAGE) continue;
+      const locale = readLocale(code, dir);
+      if (locale) found.push({ code: locale.code, name: locale.name, verified: locale.verified });
+    }
+  }
+  return [{ code: ENGLISH.code, name: ENGLISH.name, verified: true }, ...found];
+}
+
+/** Locale named by a config object's `language`, or English. */
+export function localeFromConfig(config: unknown, dir: string = localesDir()): Locale {
+  const language = (config as { language?: unknown } | null)?.language;
+  return (typeof language === "string" && readLocale(language, dir)) || ENGLISH;
 }

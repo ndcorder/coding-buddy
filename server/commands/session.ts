@@ -1,6 +1,7 @@
 import { generateBones, generatePersonality, type Companion } from "../../core/engine.ts";
 import { loadCompanion, resolveUserId, writeStatusState, loadActiveSlot, saveActiveSlot, slugify, unusedName, saveCompanionSlot, listCompanionSlots } from "../state";
 import { incrementEvent, checkAndAward, trackActiveDay } from "../achievements";
+import { t } from "../i18n.ts";
 
 export function ensureCompanion(): Companion {
   let companion = loadCompanion();
@@ -11,7 +12,7 @@ export function ensureCompanion(): Companion {
   if (saved.length > 0) {
     const { slot, companion: rescued } = saved[0];
     saveActiveSlot(slot);
-    writeStatusState(rescued, `*${rescued.name} arrives*`);
+    writeStatusState(rescued, t("menagerie.arrives", { name: rescued.name }));
     return rescued;
   }
 

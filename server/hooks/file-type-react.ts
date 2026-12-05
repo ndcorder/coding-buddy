@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
 import { fileReactionPool } from "./reaction-data.ts";
+import { localeFromConfig } from "../../core/i18n.ts";
 import {
   fileExists,
   isOnCooldown,
@@ -123,7 +124,7 @@ export function handleFileTypeReact(rawInput: string, runtime: HookRuntime = {})
   if (fileType === "lang-javascript") fileType = "lang-typescript";
 
   const species = textValue(status.species) || "blob";
-  const reaction = pickRandom(fileReactionPool(species, fileType), runtime);
+  const reaction = pickRandom(fileReactionPool(species, fileType, localeFromConfig(config)), runtime);
   if (!reaction) return { updated: false };
 
   mkdirSync(stateDir, { recursive: true });

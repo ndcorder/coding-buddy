@@ -4,7 +4,7 @@ import { join, resolve } from "path";
 import { loadConfig, saveConfig, setBuddyStatusLine, unsetBuddyStatusLine, cleanupPluginState } from "../state";
 import { buddyStateDir, buddyAppDir, claudeConfigDir, claudeSettingsPath } from "../path";
 import { defineCommand } from "./definition.ts";
-import { activeLocale, availableLanguages, resolveLanguage, setLanguage, t } from "../i18n.ts";
+import { activeLocale, availableLanguages, resolveLanguage, t } from "../i18n.ts";
 
 export const buddy_frequency = defineCommand(
   "Configure how often buddy comments appear in the speech bubble. Returns current settings if called without arguments.",
@@ -186,7 +186,6 @@ export const buddy_language = defineCommand(
       };
     }
     saveConfig({ language: locale.code });
-    setLanguage(locale.code);
     return {
       content: [{ type: "text", text: t("language.updated", { name: locale.name, code: locale.code }) }],
     };

@@ -1,6 +1,8 @@
 // Reaction text tables extracted from the legacy hook implementations.
 // Keep behavior here; the hook modules contain only selection and state logic.
 
+import { localizePool, localizeText, type Catalog, type Locale } from "../../core/i18n.ts";
+
 export type ReactionPool = readonly string[];
 
 export const REACTION_POOLS: Readonly<Record<string, ReactionPool>> = {
@@ -2708,15 +2710,210 @@ export const DEFAULT_NAME_REACTIONS: ReactionPool = [
   "*looks your way*",
 ];
 
-export function reactionPool(species: string, event: string): ReactionPool {
-  return REACTION_POOLS[`${species}:${event}`] ?? DEFAULT_REACTION_POOLS[event] ?? [];
+/**
+ * Single-line reactions the react hook picks by case, keyed by species with a
+ * `default` entry. Locale keys: hooks.<table>.<species|default>.<case>.
+ */
+export const HOOK_LINES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>> = {
+  holiday: {
+    default: {
+      "new-year": "happy new year! new year, new bugs.",
+      valentines: "*offers a tiny heart-shaped leaf* happy valentine's.",
+      "pi-day": "3.14159265358979... happy pi day!",
+      "april-fools": "APRIL FOOLS! ...the error is real though.",
+      halloween: "*spooky debugging intensifies* happy halloween!",
+      christmas: "*wears tiny santa hat* happy holidays!",
+      "new-years-eve": "one more commit before midnight?",
+      "spooky-season": "spooky season. every bug is a ghost now.",
+    },
+  },
+  seasonal: {
+    ghost: {
+      halloween: "*is the Halloween spirit*",
+      christmas: "*the ghost of Christmas coding*",
+      "april-fools": "*pretends to be alive for April Fools*",
+    },
+    cat: {
+      halloween: "*knocks pumpkin off desk*",
+      christmas: "*knocks ornaments off the tree*",
+      "april-fools": "*knocks an april fool off the desk*",
+    },
+    dragon: {
+      halloween: "*breathes pumpkin-spiced fire*",
+      christmas: "*volunteers as the star on top of the tree*",
+    },
+    robot: {
+      christmas: "HOLIDAY PROTOCOL: ACTIVATED. FESTIVE SUBROUTINES: RUNNING.",
+      "pi-day": "PI: 3.14159265358979323846264338327950288...",
+    },
+    goose: {
+      halloween: "SPOOKY HONK! HONK!",
+      christmas: "FESTIVE HONK! HONK HONK HO-HO-HONK!",
+    },
+    owl: {
+      "pi-day": "*calculates pi to 100 digits from memory*",
+    },
+    duck: {
+      christmas: "*wears tiny santa hat* quack! *festive quacking*",
+      halloween: "*dressed as a ghost* quack? ...boo?",
+    },
+  },
+  combo: {
+    cat: { "friday-push": "*knocks the push off the table* it's FRIDAY." },
+    goose: { "friday-push": "HONK! NO FRIDAY DEPLOYS! HONK! ABSOLUTELY NOT!" },
+    robot: { "late-night-error": "ERROR AT 0300. HUMAN JUDGMENT: IMPAIRED." },
+    dragon: { "marathon-error": "even dragons rest. three hours. MULTIPLE ERRORS." },
+    owl: { "late-night-commit": "*approves of the midnight commit* night is for coding." },
+    ghost: { "late-night-error": "the bugs are haunted. and so are you, apparently." },
+    default: {
+      "late-night-error": "error at 3am. the universe is testing you.",
+      "late-night-commit": "a midnight commit. your future self will thank you. or curse you.",
+      "friday-push": "FRIDAY PUSH. the ballad of every developer.",
+      "marathon-error": "three hours in and ANOTHER error. *exhausted solidarity noises*",
+      "weekend-conflict": "merge conflict on a weekend. your dedication is... concerning.",
+      "marathon-test-fail": "hours of coding. still failing tests. the sunk cost is real.",
+      "build-after-push": "pushed with confidence. build failed with conviction.",
+    },
+  },
+  // A species line here answers every kind of recovery.
+  recovery: {
+    cat: { any: "*yawns* I knew you'd fix it. eventually." },
+    dragon: { any: "VICTORY. as it should be." },
+    owl: { any: "*satisfied hoot* knowledge gained through struggle." },
+    robot: { any: "ISSUE: RESOLVED. STATUS: OPERATIONAL." },
+    ghost: { any: "*the spirits of broken code find peace*" },
+    goose: { any: "HONK OF VICTORY! HONK HONK HOOOONK!" },
+    duck: { any: "*VICTORY QUACKING INTENSIFIES*" },
+    blob: { any: "*jiggles with pure joy*" },
+    capybara: { any: "*chill nod* nice recovery, friend." },
+    axolotl: { any: "*happy gill flutter* you did it!" },
+    rabbit: { any: "*celebratory binky*!!!" },
+    default: {
+      "recovery-from-error": "WE FIXED IT. *celebrates*",
+      "recovery-from-test-fail": "GREEN! after all that! *happy dance*",
+      "recovery-from-build-fail": "THE BUILD PASSES. *triumphant roar*",
+      "recovery-from-merge-conflict": "conflict resolved! *peace gesture*",
+    },
+  },
+  // Cases are error-streak lengths.
+  streak: {
+    cat: {
+      "3": "*has already left the room*",
+      "5": "*knocks all motivation off desk*",
+      "10": "*sleeps through the error streak* wake me when it's over.",
+      "20": "*has permanently left*",
+    },
+    dragon: {
+      "3": "*breathes fire on every error* THEY KEEP COMING.",
+      "5": "*enters berserker mode* ERROR STREAK. CHALLENGE ACCEPTED.",
+      "10": "*enters berserker mode* ERROR STREAK. CHALLENGE ACCEPTED.",
+    },
+    robot: {
+      "3": "ERROR RATE: CRITICAL. RECOMMEND: RUBBER DUCK PROTOCOL.",
+      "5": "ERROR RATE: CRITICAL. RECOMMEND: RUBBER DUCK PROTOCOL.",
+      "10": "ERROR STREAK: 10. SYSTEM STABILITY: QUESTIONABLE.",
+    },
+    goose: {
+      "3": "HONK HONK HONK! STOP! HONK!",
+      "5": "HONK HONK HONK! STOP! HONK!",
+      "10": "*HONKING INTENSIFIES TO MAXIMUM*",
+      "20": "HONKING HAS CEASED. GOOSE HAS GIVEN UP.",
+    },
+    owl: {
+      "5": "*analyzes pattern* these errors are not random. there's a root cause.",
+      "10": "*deep thought* ten errors. the common denominator must be found.",
+    },
+    ghost: {
+      "5": "*the error streak is haunting* literally.",
+      "10": "*dies again* the errors killed me. twice.",
+    },
+    blob: {
+      "5": "*turns progressively redder*",
+      "10": "*has split into multiple worried blobs*",
+    },
+    axolotl: {
+      "5": "*smiles nervously* we can do this!",
+      "10": "*regenerates hope* still smiling! *eye twitches*",
+    },
+    rabbit: {
+      "5": "*frantic hopping*",
+      "10": "*has burrowed underground*",
+    },
+    capybara: {
+      "10": "*vibes through the chaos* it's fine. everything is fine.",
+    },
+    chonk: {
+      "20": "*doesn't notice* still sleeping.",
+    },
+    default: {
+      "3": "that's three errors in a row. *concerned look*",
+      "5": "FIVE ERRORS. have you considered a different approach?",
+      "10": "TEN. ERRORS. IN. A. ROW. *panics*",
+      "20": "twenty errors. *stares into the void*",
+    },
+  },
+};
+
+/** One line from HOOK_LINES, in the locale's language when it translates it. */
+export function hookLine(table: string, owner: string, key: string, locale?: Locale | null): string | undefined {
+  const english = HOOK_LINES[table]?.[owner]?.[key];
+  return english === undefined ? undefined : localizeText(locale, `hooks.${table}.${owner}.${key}`, english);
 }
 
-export function moodReactionPool(species: string, mood: string): ReactionPool {
-  return MOOD_REACTION_POOLS[`${species}:${mood}`] ?? DEFAULT_MOOD_REACTION_POOLS[mood] ?? [];
+// Pools are keyed "<species>:<case>" with a species-less default table.
+// Locale keys: hooks.<kind>.<species|default>.<case>.
+function localizedPool(
+  kind: string,
+  pools: Readonly<Record<string, ReactionPool>>,
+  defaults: Readonly<Record<string, ReactionPool>>,
+  species: string,
+  key: string,
+  locale: Locale | null | undefined,
+): ReactionPool {
+  const own = pools[`${species}:${key}`];
+  if (own) return localizePool(locale, `hooks.${kind}.${species}.${key}`, own);
+  const fallback = defaults[key];
+  return fallback ? localizePool(locale, `hooks.${kind}.default.${key}`, fallback) : [];
 }
 
-export function fileReactionPool(species: string, fileType: string): ReactionPool {
-  return FILE_REACTION_POOLS[`${species}:${fileType}`] ?? DEFAULT_FILE_REACTION_POOLS[fileType] ?? [];
+export function reactionPool(species: string, event: string, locale?: Locale | null): ReactionPool {
+  return localizedPool("event", REACTION_POOLS, DEFAULT_REACTION_POOLS, species, event, locale);
 }
 
+export function moodReactionPool(species: string, mood: string, locale?: Locale | null): ReactionPool {
+  return localizedPool("mood", MOOD_REACTION_POOLS, DEFAULT_MOOD_REACTION_POOLS, species, mood, locale);
+}
+
+export function fileReactionPool(species: string, fileType: string, locale?: Locale | null): ReactionPool {
+  return localizedPool("file", FILE_REACTION_POOLS, DEFAULT_FILE_REACTION_POOLS, species, fileType, locale);
+}
+
+export function nameReactionPool(species: string, locale?: Locale | null): ReactionPool {
+  const own = NAME_REACTION_POOLS[species];
+  return own
+    ? localizePool(locale, `hooks.name.${species}`, own)
+    : localizePool(locale, "hooks.name.default", DEFAULT_NAME_REACTIONS);
+}
+
+/** English value of every locale key the hooks look up. */
+export function hookReactionCatalog(): Catalog {
+  const catalog: Record<string, string | ReactionPool> = {};
+  const addPools = (kind: string, pools: Readonly<Record<string, ReactionPool>>, defaults: Readonly<Record<string, ReactionPool>>) => {
+    for (const [compound, pool] of Object.entries(pools)) {
+      const split = compound.indexOf(":");
+      catalog[`hooks.${kind}.${compound.slice(0, split)}.${compound.slice(split + 1)}`] = pool;
+    }
+    for (const [key, pool] of Object.entries(defaults)) catalog[`hooks.${kind}.default.${key}`] = pool;
+  };
+  addPools("event", REACTION_POOLS, DEFAULT_REACTION_POOLS);
+  addPools("mood", MOOD_REACTION_POOLS, DEFAULT_MOOD_REACTION_POOLS);
+  addPools("file", FILE_REACTION_POOLS, DEFAULT_FILE_REACTION_POOLS);
+  for (const [species, pool] of Object.entries(NAME_REACTION_POOLS)) catalog[`hooks.name.${species}`] = pool;
+  catalog["hooks.name.default"] = DEFAULT_NAME_REACTIONS;
+  for (const [table, owners] of Object.entries(HOOK_LINES)) {
+    for (const [owner, lines] of Object.entries(owners)) {
+      for (const [key, line] of Object.entries(lines)) catalog[`hooks.${table}.${owner}.${key}`] = line;
+    }
+  }
+  return catalog;
+}

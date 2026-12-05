@@ -3,6 +3,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "fs";
 import { join } from "path";
 import { reactionPool } from "./reaction-data.ts";
+import { localeFromConfig, type Locale } from "../../core/i18n.ts";
 import {
   defaultSpawnDetached,
   fileExists,
@@ -75,12 +76,13 @@ const FUTURE_TIMESTAMP_TOLERANCE_MS = 60_000;
 function pickTurnFallback(
   species: string,
   runtime: HookRuntime,
+  locale: Locale,
 ): string | undefined {
   // The hook context has no stat-modifier inputs; pick from the canned
   // pool directly rather than calling server/reactions.ts `getReaction`,
   // which is reserved for the MCP server's tool-call path. This mirrors
   // the file-type-react / mood-react / react hook convention.
-  const pool = reactionPool(species, "turn");
+  const pool = reactionPool(species, "turn", locale);
   if (pool.length === 0) return undefined;
   return pickRandom(pool, runtime);
 }
@@ -274,7 +276,7 @@ export function handleBuddyComment(
     source = "comment";
   } else {
     const species = readSpeciesFromStatus(stateDir);
-    const fallback = pickTurnFallback(species, runtime);
+    const fallback = pickTurnFallback(species, runtime, localeFromConfig(config));
     if (fallback) {
       comment = fallback;
       source = "fallback";

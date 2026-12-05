@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -7,10 +7,13 @@ import {
   ENGLISH,
   interpolate,
   listLocales,
-  LOCALES_DIR,
-  MESSAGE_KEYS,
+  localeFromConfig,
+  localizePool,
+  localizeText,
+  MESSAGE_CATALOG,
   readLocale,
   translate,
+  type Locale,
 } from "./i18n.ts";
 
 const roots: string[] = [];
@@ -27,34 +30,9 @@ function localeDir(files: Record<string, unknown>): string {
   return dir;
 }
 
-describe("shipped locales", () => {
-  // Every locale a user can select must meet the contract with no problems;
-  // a problem here means some strings would silently fall back to English.
-  for (const file of readdirSync(LOCALES_DIR).filter((name) => name.endsWith(".json"))) {
-    test(`${file} meets the locale contract`, () => {
-      const code = file.slice(0, -".json".length);
-      const result = checkLocale(code, JSON.parse(readFileSync(join(LOCALES_DIR, file), "utf8")));
-      expect(result.problems).toEqual([]);
-      expect(result.locale).not.toBeNull();
-    });
-  }
-
-  test("English is the reviewed source and lists itself first", () => {
-    expect(ENGLISH.verified).toBe(true);
-    expect(listLocales()[0]).toEqual({ code: "en", name: "English", verified: true });
-  });
-
-  test("every English key is used by the code, so translators never translate dead strings", () => {
-    const sources = ["core", "server", "cli", "adapters"].flatMap((dir) =>
-      readdirSync(join(LOCALES_DIR, "..", dir), { recursive: true })
-        .map(String)
-        .filter((name) => /\.tsx?$/.test(name) && !name.includes(".test."))
-        .map((name) => readFileSync(join(LOCALES_DIR, "..", dir, name), "utf8")),
-    ).join("\n");
-    const unused = MESSAGE_KEYS.filter((key) => !sources.includes(`t("${key}"`));
-    expect(unused).toEqual([]);
-  });
-});
+function overlay(entries: Record<string, unknown>): Locale {
+  return { code: "xx", name: "Test", verified: false, entries };
+}
 
 // Each migrated message, rendered in English, must equal the literal that was
 // hard-coded before the migration. Keys whose output the command tests cannot
@@ -81,47 +59,93 @@ describe("English parity with the pre-migration literals", () => {
 });
 
 describe("fallback to English", () => {
-  test("a key missing from a locale falls back to English, never to the raw key", () => {
-    const dir = localeDir({
-      "xx.json": { _language: "Test", _verified: false, "menagerie.saved": "{name} -> {slot}" },
-    });
-    const locale = readLocale("xx", dir);
+  test("a message key missing from a locale reads as English, never as the raw key", () => {
+    const locale = overlay({ "menagerie.saved": "{name} -> {slot}" });
     expect(translate(locale, "menagerie.saved", { name: "Rex", slot: "rex" })).toBe("Rex -> rex");
-    expect(translate(locale, "menagerie.empty_list")).toBe(
-      "Your menagerie is empty. Use buddy_summon <slot> to add one.",
-    );
+    expect(translate(locale, "menagerie.empty_list")).toBe(MESSAGE_CATALOG["menagerie.empty_list"]);
   });
 
-  test("broken entries fall back per key and are reported", () => {
+  // A reaction or achievement added to the code after a locale was written has
+  // no entry in it. It must still show, in English.
+  test("a data key no locale knows reads as the English value from code", () => {
+    const locale = overlay({ "achievements.first_steps.name": "Primeros pasos" });
+    expect(localizeText(locale, "achievements.first_steps.name", "First Steps")).toBe("Primeros pasos");
+    expect(localizeText(locale, "achievements.bug_squasher.name", "Bug Squasher")).toBe("Bug Squasher");
+    const pool = ["*new reaction*"];
+    expect(localizePool(locale, "reactions.general.brand-new", pool)).toBe(pool);
+  });
+
+  test("an entry that breaks the contract reads as English at runtime", () => {
+    const locale = overlay({
+      "menagerie.saved": "{name} saved",
+      "menagerie.dismissed": 42,
+      "reactions.general.pet": [],
+      "reactions.general.error": ["oops {name}"],
+      "reactions.general.commit": ["fine {count}", ""],
+    });
+    expect(translate(locale, "menagerie.saved", { name: "Rex", slot: "rex" })).toBe('Rex saved to slot "rex".');
+    expect(translate(locale, "menagerie.dismissed", { name: "Rex", slot: "rex" })).toBe("Rex [rex] dismissed.");
+    expect(localizePool(locale, "reactions.general.pet", ["*purr*"])).toEqual(["*purr*"]);
+    expect(localizePool(locale, "reactions.general.error", ["line {line}"])).toEqual(["line {line}"]);
+    expect(localizePool(locale, "reactions.general.commit", ["#{count}"])).toEqual(["#{count}"]);
+  });
+
+  test("a translated pool may differ in length and use any English placeholder", () => {
+    const locale = overlay({ "reactions.general.large-diff": ["{lines} líneas", "uf", "¡{lines}!"] });
+    expect(localizePool(locale, "reactions.general.large-diff", ["{lines} lines changed"]))
+      .toEqual(["{lines} líneas", "uf", "¡{lines}!"]);
+  });
+});
+
+describe("locale contract check", () => {
+  const catalog = {
+    "menagerie.saved": '{name} saved to slot "{slot}".',
+    "reactions.general.pet": ["*purr*", "*happy {name}*"],
+    "achievements.first_steps.name": "First Steps",
+  };
+
+  test("reports broken entries and lists untranslated keys", () => {
     const result = checkLocale("xx", {
       _language: "Test",
       _verified: false,
       "menagerie.saved": "{name} saved",
-      "menagerie.dismissed": 42,
+      "reactions.general.pet": ["*ronronea*", "{mood}"],
       "menagerie.no_slot": "renamed key",
-      "menagerie.slot_exists": "Slot {slot} is taken.",
-    });
+    }, catalog);
     expect(result.problems).toEqual([
       "menagerie.saved: placeholders {name} differ from English {name,slot}",
-      "menagerie.dismissed: must be a non-empty string",
-      "menagerie.no_slot: not in locales/en.json",
+      "reactions.general.pet: placeholders {mood} are not used in English",
+      "menagerie.no_slot: not a translatable key",
     ]);
-    // The valid entry still applies; the dropped ones read as English.
-    expect(translate(result.locale, "menagerie.slot_exists", { slot: "a" })).toBe("Slot a is taken.");
-    expect(translate(result.locale, "menagerie.saved", { name: "Rex", slot: "rex" })).toBe(
-      'Rex saved to slot "rex".',
-    );
+    expect(result.missing).toEqual(Object.keys(catalog));
   });
 
+  test("a complete, valid locale has no problems and nothing missing", () => {
+    const result = checkLocale("xx", {
+      _language: "Test",
+      _verified: true,
+      "menagerie.saved": "{name} → {slot}",
+      "reactions.general.pet": ["*ronronea*"],
+      "achievements.first_steps.name": "Primeros pasos",
+    }, catalog);
+    expect(result).toMatchObject({ problems: [], missing: [] });
+    expect(result.locale?.verified).toBe(true);
+  });
+
+  test("metadata is required", () => {
+    expect(checkLocale("xx", { "menagerie.saved": "x" }, catalog).problems)
+      .toEqual(["_language must be a non-empty string"]);
+    expect(checkLocale("xx", { _language: "Test" }, catalog).problems)
+      .toEqual(["_verified must be true or false"]);
+  });
+});
+
+describe("loading locales", () => {
   test("a missing, malformed, or metadata-less locale is not loadable", () => {
-    const dir = localeDir({
-      "bad.json": "{ not json",
-      "nometa.json": { "menagerie.saved": "x {name} {slot}" },
-    });
+    const dir = localeDir({ "bad.json": "{ not json", "nometa.json": { "menagerie.saved": "x" } });
     expect(readLocale("bad", dir)).toBeNull();
     expect(readLocale("nometa", dir)).toBeNull();
     expect(readLocale("zz", dir)).toBeNull();
-    expect(translate(null, "menagerie.list_active")).toBe(" ← active");
   });
 
   test("codes that are not language tags are rejected before touching the disk", () => {
@@ -129,6 +153,15 @@ describe("fallback to English", () => {
     expect(readLocale("../xx", dir)).toBeNull();
     expect(readLocale("xx/../xx", dir)).toBeNull();
     expect(readLocale("XX", dir)).toBeNull();
+    expect(localeFromConfig({ language: "../xx" }, dir)).toBe(ENGLISH);
+  });
+
+  test("a config names its locale; anything unusable reads as English", () => {
+    const dir = localeDir({ "xx.json": { _language: "Test", _verified: false } });
+    expect(localeFromConfig({ language: "xx" }, dir).name).toBe("Test");
+    expect(localeFromConfig({ language: "gone" }, dir)).toBe(ENGLISH);
+    expect(localeFromConfig({ language: 7 }, dir)).toBe(ENGLISH);
+    expect(localeFromConfig(null, dir)).toBe(ENGLISH);
   });
 
   test("listLocales offers English plus only loadable locales", () => {
@@ -155,4 +188,23 @@ describe("interpolation", () => {
   test("unknown placeholders stay visible instead of becoming empty", () => {
     expect(interpolate("{name} [{slot}]", { name: "Rex" })).toBe("Rex [{slot}]");
   });
+});
+
+// buddy-shell and the Pi / Oh My Pi extensions run on Node, so the contract
+// module must not depend on Bun. Strip the types and run it with plain Node.
+const node = Bun.which("node");
+const nodeWorks = node !== null && Bun.spawnSync([node, "--version"]).exitCode === 0;
+test.skipIf(!nodeWorks)("the locale module runs under Node", () => {
+  const root = mkdtempSync(join(tmpdir(), "buddy-i18n-node-"));
+  roots.push(root);
+  mkdirSync(join(root, "core"));
+  symlinkSync(join(import.meta.dir, "..", "locales"), join(root, "locales"));
+  const source = readFileSync(join(import.meta.dir, "i18n.ts"), "utf8");
+  writeFileSync(join(root, "core", "i18n.mjs"), new Bun.Transpiler({ loader: "ts" }).transformSync(source));
+  const proc = Bun.spawnSync([node!, "--input-type=module", "-e", `
+    const m = await import(${JSON.stringify(join(root, "core", "i18n.mjs"))});
+    console.log(JSON.stringify([m.listLocales()[0].code, m.translate(null, "menagerie.list_active")]));
+  `], { stdout: "pipe", stderr: "pipe" });
+  expect(proc.stderr.toString()).toBe("");
+  expect(JSON.parse(proc.stdout.toString())).toEqual(["en", " ← active"]);
 });

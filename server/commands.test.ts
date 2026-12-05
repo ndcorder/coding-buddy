@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateBones, type Companion } from "../core/engine.ts";
+import { coreReactionCatalog } from "../core/reactions.ts";
 
 const roots: string[] = [];
 const commandsUrl = new URL("./commands/index.ts", import.meta.url).href;
@@ -176,6 +177,13 @@ function testLocales(): string {
     _language: "Testish",
     _verified: false,
     "menagerie.no_slot_summon": "Kein Buddy in \"{slot}\".",
+    // Every pool the MCP pet can draw from, and every line a robot's error
+    // hook can end on, so the translated output does not depend on chance.
+    ...Object.fromEntries(Object.keys(coreReactionCatalog())
+      .filter((key) => /^reactions\.(general|species\.[^.]+)\.pet$/.test(key))
+      .map((key) => [key, ["XX-PET"]])),
+    "hooks.event.robot.error": ["XX-ERROR"],
+    "hooks.combo.robot.late-night-error": "XX-ERROR",
   }));
   return dir;
 }
@@ -264,6 +272,14 @@ test("MCP language tool rejects unknown codes and saves only available ones", as
     // The running server switches immediately, without a restart.
     const summon = await client.callTool({ name: "buddy_summon", arguments: { slot: "nobody" } });
     expect((summon as TextResult).content[0].text).toBe('Kein Buddy in "nobody".');
+
+    // A change made from the CLI reaches the running server too.
+    const cli = Bun.spawnSync([process.execPath, new URL("../cli/settings.ts", import.meta.url).pathname, "language", "en"], {
+      env: environment(root, env), stdout: "pipe", stderr: "pipe",
+    });
+    expect(cli.exitCode).toBe(0);
+    const english = await client.callTool({ name: "buddy_summon", arguments: { slot: "nobody" } });
+    expect((english as TextResult).content[0].text).toBe('No buddy found in slot "nobody". Use /buddy list to see saved buddies.');
   } finally {
     await client.close();
   }
@@ -282,4 +298,41 @@ test("CLI language setting uses the same validation as the MCP tool", () => {
   const accepted = Bun.spawnSync([process.execPath, settings, "language", "xx"], { env, stdout: "pipe", stderr: "pipe" });
   expect(accepted.exitCode).toBe(0);
   expect(state<{ language: string }>(root, "config.json").language).toBe("xx");
+});
+
+function runReactHook(root: string, env: Record<string, string>): { reaction: string } {
+  mkdirSync(join(root, "buddy-state"), { recursive: true });
+  writeFileSync(join(root, "buddy-state", "status.json"), JSON.stringify({ species: "robot", name: "Bolt" }));
+  const proc = Bun.spawnSync([process.execPath, new URL("./hooks/react.ts", import.meta.url).pathname], {
+    env: environment(root, env),
+    stdin: new TextEncoder().encode(JSON.stringify({ tool_response: "exception: cannot compile" })),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(proc.exitCode).toBe(0);
+  return state<{ reaction: string }>(root, "reaction.default.json");
+}
+
+// The reviewer's repro: a reaction hook is a fresh process started by Claude
+// Code. With a language saved in config it must react in that language.
+test("a fresh reaction hook process reacts in the saved language", () => {
+  const root = sandbox();
+  writeConfig(root, { language: "xx" });
+  expect(runReactHook(root, { CODING_BUDDY_LOCALES_DIR: testLocales() }).reaction).toBe("XX-ERROR");
+});
+
+test("a reaction hook without a saved language reacts in English", () => {
+  const root = sandbox();
+  const reaction = runReactHook(root, { CODING_BUDDY_LOCALES_DIR: testLocales() }).reaction;
+  expect(reaction).not.toContain("XX-");
+  expect(reaction.length).toBeGreaterThan(0);
+});
+
+test("MCP pet reacts in the saved language", () => {
+  const root = sandbox(true);
+  writeConfig(root, { language: "xx" });
+  const [pet] = texts(direct<TextResult[]>(root, "return [await buddyCommands.buddy_pet.execute({})];", {
+    CODING_BUDDY_LOCALES_DIR: testLocales(),
+  }));
+  expect(pet).toContain("XX-PET");
 });
