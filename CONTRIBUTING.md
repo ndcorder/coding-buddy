@@ -134,11 +134,18 @@ Longer term, community species may be stored in `~/.claude-buddy/species/` as JS
 Reaction templates are in `server/reactions.ts`. Species-specific reactions go in `SPECIES_REACTIONS`, general ones in `REACTIONS`.
 
 ### Translations
-User-facing messages are moving into `locales/en.json`, the canonical catalog. Code asks for a key with `t("key", { param })` from `server/i18n.ts`, and the key must exist in `en.json` (typecheck fails otherwise).
+Every translatable string has a stable key and an English value in code. A locale file `locales/<code>.json` translates any subset of those keys, and every key it omits reads as English.
 
-- **New English string:** add it to `locales/en.json` only. Other locales fall back to English for any key they lack.
-- **New language:** add `locales/<code>.json` with `_language` (the language's own name), `_verified`, and any subset of the English keys. Keep every `{placeholder}` from the English text. Set `_verified` to `true` only after a native speaker reviews it.
-- **Check:** `bun test core/i18n.test.ts` reports keys that are unknown, not strings, or have different placeholders. Those keys fall back to English at runtime.
+| Text | English source | Locale keys |
+|---|---|---|
+| MCP messages | `locales/en.json`, used with `t("key")` from `server/i18n.ts` | the same key |
+| `/buddy pet` reactions | `core/reactions.ts` | `reactions.general.<reason>`, `reactions.species.<species>.<reason>`, `reactions.stat.<stat>.<reason>`, `reactions.flair.<rarity>` |
+| Hook reactions | `server/hooks/reaction-data.ts` | `hooks.<event\|mood\|file>.<species\|default>.<case>`, `hooks.name.<species\|default>`, `hooks.<table>.<species\|default>.<case>` for `HOOK_LINES` |
+| Achievements | `server/achievements.ts` | `achievements.<id>.name`, `achievements.<id>.description` |
+
+- **New English string:** add it where its kind lives (see the table). Do not edit other locales.
+- **New language:** create `locales/<code>.json` with `_language` (the language's own name) and `_verified: false`, then run `bun run i18n:check <code> --missing` to get every untranslated key with its English text. A pool may have a different number of lines than English. Keep the `{placeholders}`. Set `_verified` to `true` only after a native speaker reviews the file.
+- **Check:** `bun run i18n:check` shows coverage per locale and fails on entries that would read as English (unknown key, wrong type, different placeholders).
 - **Try a draft:** set `CODING_BUDDY_LOCALES_DIR` to a folder with your file, then run `bun run settings language <code>`.
 
 ## DCO (Developer Certificate of Origin)
