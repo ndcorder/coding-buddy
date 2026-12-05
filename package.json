@@ -36,6 +36,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "gen:emoji-widths": "bun run scripts/gen-emoji-widths.ts",
+    "i18n:check": "bun run scripts/i18n-check.ts",
     "sync-version": "bun run scripts/sync-version.ts",
     "version": "bun run sync-version && git add .claude-plugin",
     "prepack": "node -e \"require('fs').copyFileSync('bun.lock','runtime.bun.lock')\"",
